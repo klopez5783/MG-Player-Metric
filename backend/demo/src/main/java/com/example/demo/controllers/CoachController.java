@@ -4,7 +4,9 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import jakarta.validation.Valid;
 
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -56,6 +59,7 @@ import com.example.demo.repositories.AttributeRatingRepository;
 import com.example.demo.repositories.SubAttributeRepository;
 import com.example.demo.repositories.SubAttributeRatingRepository;
 import com.example.demo.dto.RosterPlayerResponse;
+import com.example.demo.dto.DrillRequest;
 import com.example.demo.dto.DrillResponse;
 import com.example.demo.dto.DrillSubAttributeResponse;
 import com.example.demo.repositories.DrillRepository;
@@ -157,29 +161,72 @@ public class CoachController {
         }
 
         List<DrillResponse> drills = drillRepository.findLibraryForCoach(id).stream()
-                .map(drill -> new DrillResponse(
-                        drill.getId(),
-                        drill.getName(),
-                        drill.getDescription(),
-                        drill.getInstructions(),
-                        drill.getDurationMinutes(),
-                        drill.getDifficulty(),
-                        drill.getEquipment(),
-                        drill.getDemoVideoUrl(),
-                        drill.isRequiresVideo(),
-                        drill.getCoach() != null,
-                        drill.getSubAttributes().stream()
-                                .sorted(Comparator
-                                        .comparing((SubAttribute sub) -> sub.getAttribute().getDisplayOrder())
-                                        .thenComparing(SubAttribute::getDisplayOrder))
-                                .map(sub -> new DrillSubAttributeResponse(
-                                        sub.getId(),
-                                        sub.getName(),
-                                        sub.getAttribute().getName()))
-                                .toList()))
+                .map(this::toDrillResponse)
                 .toList();
 
         return ResponseEntity.ok(drills);
+    }
+
+    // Creates a custom drill that only this coach sees. 403 if the caller
+    // isn't a coach, 400 if a sub-attribute id doesn't exist.
+    @PostMapping("/me/drills")
+    @Transactional
+    public ResponseEntity<DrillResponse> createDrill(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody DrillRequest request) {
+        UUID coachId = UUID.fromString(jwt.getSubject());
+        Coaches coach = coachRepository.findById(coachId).orElse(null);
+        if (coach == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+
+        Drill drill = new Drill();
+        drill.setCoach(coach);
+        applyRequest(drill, request);
+        Drill saved = drillRepository.save(drill);
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(toDrillResponse(saved));
+    }
+
+    // Replaces every field of one of the coach's own drills. Players who
+    // already have it assigned see the new version. 404 for built-in drills
+    // and other coaches' drills; no save() needed, the transaction does it.
+    @PutMapping("/me/drills/{drillId}")
+    @Transactional
+    public ResponseEntity<Void> updateDrill(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Integer drillId,
+            @Valid @RequestBody DrillRequest request) {
+        UUID coachId = UUID.fromString(jwt.getSubject());
+        if (!coachRepository.existsById(coachId))
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build(); // not a coach
+
+        Drill drill = ownedDrill(coachId, drillId);
+        if (drill == null)
+            return ResponseEntity.notFound().build(); // not this coach's drill
+
+        applyRequest(drill, request);
+        return ResponseEntity.noContent().build();
+    }
+
+    // "Deletes" one of the coach's own drills by archiving it: it leaves the
+    // library and can't be assigned again, but past and current assignments
+    // still point at a real row, so players keep their history.
+    @DeleteMapping("/me/drills/{drillId}")
+    @Transactional
+    public ResponseEntity<Void> deleteDrill(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Integer drillId) {
+        UUID coachId = UUID.fromString(jwt.getSubject());
+        if (!coachRepository.existsById(coachId))
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build(); // not a coach
+
+        Drill drill = ownedDrill(coachId, drillId);
+        if (drill == null)
+            return ResponseEntity.notFound().build(); // not this coach's drill
+
+        drill.setArchived(true);
+        return ResponseEntity.noContent().build();
     }
 
     // Saves an evaluation for one of the coach's own players, then a rating
@@ -457,6 +504,70 @@ public class CoachController {
     }
 
 
+
+
+
+    // The drill only if this coach created it and it isn't archived. Built-in
+    // drills (no coach), other coaches' drills and unknown ids all give null,
+    // so callers return 404 without revealing which case it was.
+    private Drill ownedDrill(UUID coachId, Integer drillId) {
+        Drill drill = drillRepository.findById(drillId).orElse(null);
+        if (drill == null || drill.isArchived() || drill.getCoach() == null
+                || !drill.getCoach().getId().equals(coachId)) {
+            return null;
+        }
+        return drill;
+    }
+
+    // Copies a create/edit request onto a drill, shared by POST and PUT.
+    // Optional text left blank is stored as null. Throws 400 if any
+    // sub-attribute id doesn't exist (duplicates in the list are ignored).
+    private void applyRequest(Drill drill, DrillRequest request) {
+        drill.setName(request.name().trim());
+        drill.setDescription(blankToNull(request.description()));
+        drill.setInstructions(blankToNull(request.instructions()));
+        drill.setDurationMinutes(request.durationMinutes());
+        drill.setDifficulty(request.difficulty());
+        drill.setEquipment(blankToNull(request.equipment()));
+        drill.setDemoVideoUrl(blankToNull(request.demoVideoUrl()));
+        drill.setRequiresVideo(request.requiresVideo());
+
+        Set<Integer> ids = new HashSet<>(request.subAttributeIds());
+        List<SubAttribute> subAttributes = subAttributeRepository.findAllById(ids);
+        if (subAttributes.size() != ids.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown sub-attribute id");
+        }
+        drill.setSubAttributes(new HashSet<>(subAttributes));
+    }
+
+    private static String blankToNull(String text) {
+        return text == null || text.isBlank() ? null : text.trim();
+    }
+
+    // One drill as the library shows it, with the skills it trains sorted the
+    // way the evaluation form lists them (by category, then sub-attribute).
+    private DrillResponse toDrillResponse(Drill drill) {
+        return new DrillResponse(
+                drill.getId(),
+                drill.getName(),
+                drill.getDescription(),
+                drill.getInstructions(),
+                drill.getDurationMinutes(),
+                drill.getDifficulty(),
+                drill.getEquipment(),
+                drill.getDemoVideoUrl(),
+                drill.isRequiresVideo(),
+                drill.getCoach() != null,
+                drill.getSubAttributes().stream()
+                        .sorted(Comparator
+                                .comparing((SubAttribute sub) -> sub.getAttribute().getDisplayOrder())
+                                .thenComparing(SubAttribute::getDisplayOrder))
+                        .map(sub -> new DrillSubAttributeResponse(
+                                sub.getId(),
+                                sub.getName(),
+                                sub.getAttribute().getName()))
+                        .toList());
+    }
 
     // Keeps generating codes until one isn't already taken by another coach.
     private String generateUniqueCode() {

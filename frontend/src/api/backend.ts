@@ -158,6 +158,23 @@ export interface DrillResponse {
   subAttributes: DrillSubAttributeResponse[]
 }
 
+// Creates (POST /coaches/me/drills) or edits (PUT /coaches/me/drills/{id}) one
+// of the coach's own drills. Edits replace every field, so send the current
+// values for anything not being changed, and null to clear one. Only name is
+// required; demoVideoUrl must start with http:// or https://.
+export interface DrillRequest {
+  name: string
+  description: string | null
+  instructions: string | null
+  durationMinutes: number | null
+  difficulty: DrillDifficulty | null
+  equipment: string | null
+  demoVideoUrl: string | null
+  requiresVideo: boolean
+  // The skills the drill trains; may be empty.
+  subAttributeIds: number[]
+}
+
 export async function syncUser(accessToken: string, role: Role, name?: string): Promise<SyncUserResponse> {
   const res = await fetch(`${API_URL}/users/sync`, {
     method: 'POST',
@@ -503,5 +520,45 @@ export async function reviewDrill(accessToken: string, assignmentId: number, req
   })
   if (!res.ok) {
     throw new Error(`Failed to save review (${res.status})`)
+  }
+}
+
+export async function createDrill(accessToken: string, request: DrillRequest): Promise<DrillResponse> {
+  const res = await fetch(`${API_URL}/coaches/me/drills`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(request),
+  })
+  if (!res.ok) {
+    throw new Error(`Failed to create drill (${res.status})`)
+  }
+  return res.json()
+}
+
+export async function updateDrill(accessToken: string, drillId: number, request: DrillRequest): Promise<void> {
+  const res = await fetch(`${API_URL}/coaches/me/drills/${drillId}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(request),
+  })
+  if (!res.ok) {
+    throw new Error(`Failed to update drill (${res.status})`)
+  }
+  
+}
+
+export async function deleteDrill(accessToken: string, drillId: number): Promise<void> {
+  const res = await fetch(`${API_URL}/coaches/me/drills/${drillId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!res.ok) {
+    throw new Error(`Failed to delete drill (${res.status})`)
   }
 }

@@ -12,6 +12,9 @@ import DrillLibraryPage from '../features/drills/DrillLibraryPage'
 import ReviewQueuePage from '../features/drills/ReviewQueuePage'
 import PlayerDrillsPage from '../features/drills/PlayerDrillsPage'
 import DrillDetailPage from '../features/drills/DrillDetailPage'
+import CoachDrillDetailPage from '../features/drills/CoachDrillDetailPage'
+import CreateDrillPage from '../features/drills/CreateDrillPage'
+import EditDrillPage from '../features/drills/EditDrillPage'
 import CoachHome from '../features/home/CoachHome'
 import HomePage from '../features/home/HomePage'
 import PlayerHome from '../features/home/PlayerHome'
@@ -43,6 +46,9 @@ export const router = createBrowserRouter([
       { path: '/coach/players/:playerId/evaluations', element: <PlayerEvaluationsPage /> },
       { path: '/coach/drills', element: <DrillLibraryPage /> },
       { path: '/coach/drills/assign', element: <AssignDrillPage /> },
+      { path: '/coach/drills/new', element: <CreateDrillPage /> },
+      { path: '/coach/drills/:drillId', element: <CoachDrillDetailPage /> },
+      { path: '/coach/drills/:drillId/edit', element: <EditDrillPage /> },
       { path: '/coach/reviews', element: <ReviewQueuePage /> },
       { path: '/coach/reviews/:reviewId', element: <VideoReviewPage /> },
       { path: '/coach/evaluations/start', element: <StartEvaluationPage /> },

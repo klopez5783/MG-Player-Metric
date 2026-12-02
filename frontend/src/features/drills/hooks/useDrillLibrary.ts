@@ -1,10 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
 import { getDrills, type DrillResponse } from '../../../api/backend'
 
 // The last library loaded, kept outside React so it survives moving between
 // pages. Tagged with the user id so a different login never sees it.
 let cache: { userId: string; drills: DrillResponse[] } | null = null
+
+// Forgets the cached library, so the next page to use the hook fetches it
+// fresh. Call after creating or editing a drill on another page.
+export function clearDrillLibraryCache() {
+  cache = null
+}
 
 // Shared by DrillLibraryPage and AssignDrillPage — both need the coach's
 // drill library (GET /coaches/me/drills), fetched the same way. The first
@@ -44,5 +50,18 @@ export function useDrillLibrary() {
     }
   }, [session])
 
-  return { drills, loading, error }
+  const refresh = useCallback(async () => {
+    if (!session) return
+    try {
+      const data = await getDrills(session.access_token)
+      cache = { userId: session.user.id, drills: data }
+      setDrills(data)
+      setError(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load drills.')
+    }
+  }, [session])
+
+  return { drills, loading, error, refresh }
 }
+

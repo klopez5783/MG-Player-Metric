@@ -32,7 +32,12 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of("http://localhost:5173","https://mg-player-metric.vercel.app/", "http://192.168.1.54:5173"));
+        config.setAllowedOrigins(List.of(
+            "http://localhost:5173",
+            "https://mg-playermetric.com",
+            "https://www.mg-playermetric.com",
+            "https://mg-player-metric.vercel.app",
+            "http://192.168.1.54:5173"));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
 

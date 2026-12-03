@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import AppHeader from '../../components/AppHeader'
 import AppFooter from '../../components/AppFooter'
-import { useDrillLibrary, clearDrillLibraryCache } from './hooks/useDrillLibrary'
+import { useDrillLibrary } from './hooks/useDrillLibrary'
 
 
 // TODO: fetch from a real drill-library endpoint, and wire "Assign" through
@@ -10,7 +10,6 @@ export default function DrillLibraryPage() {
   const { drills, loading, error } = useDrillLibrary()
 
   
-
   return (
     <div className="min-h-screen bg-canvas">
       <AppHeader />
